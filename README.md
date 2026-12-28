@@ -38,6 +38,6 @@ Without the token the function still works but the site falls back to the direct
 ## Live updates
 The site checks GitHub every few minutes (and when you return to the tab). It shows toasts, a "Live updates" list under the Projects button, and a live feed inside the dossier for: new, deleted/private, renamed and archived repos, website/description/language changes, stars, forks, pushes, and profile bio/name/follower changes. It also compares with what it saw on your last visit. GitHub has no push channel for static sites, and its own activity feed can lag by minutes; repository changes themselves appear within about 20 seconds.
 
+
 ## Asset credits
-- Car: "Car Concept" by Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH, CC BY 4.0, from Khronos glTF Sample Assets (simplified, textures resized).
-- Desk wood textures: hardwood2 maps from the three.js examples (MIT repository).
+- Hand models: generic hand from @webxr-input-profiles/assets (MIT).
