@@ -79,7 +79,6 @@ interface Stage {
   mug?: THREE.Object3D
   mugHome?: { parent: THREE.Object3D; pos: THREE.Vector3 }
   book: THREE.Group
-  cat: THREE.Group
   zed: THREE.Sprite[]
 }
 
@@ -91,11 +90,6 @@ function makeBook() {
   box(g, "paper", 0.17, 0.23, 0.012, 0.095, 0, -0.018).rotation.y = -0.35
   g.visible = false
   return g
-}
-
-/** A small orange block cat who lives under the bed. */
-function makeCat() {
-  return new THREE.Group()
 }
 
 function zSprite() {
@@ -192,15 +186,13 @@ export class World {
     book.position.set(0, 0.42, 0.42)
     book.rotation.x = -0.5
     him.root.add(book)
-    const cat = makeCat()
-    room.root.add(cat)
     const zed = [0, 1, 2].map(() => {
       const z = zSprite()
       room.root.add(z)
       return z
     })
     room.things.push({ id: "daniel", name: "Daniel", parts: [him.root] })
-    s = { room, him, act: "type", idleAct: "type", queue: [], age: 0, seated: true, book, cat, zed }
+    s = { room, him, act: "type", idleAct: "type", queue: [], age: 0, seated: true, book, zed }
     if (mode === "pro") {
       s.mug = room.things.find((t) => t.id === "mug")!.parts[0]
       s.mugHome = { parent: s.mug.parent!, pos: s.mug.position.clone() }
@@ -276,8 +268,7 @@ export class World {
     const radius = home.length()
     const level = Math.asin(home.y / radius)
     const elevation = THREE.MathUtils.clamp(level + pitch, -0.04, 1.45)
-    const turned = Math.abs(Math.atan2(Math.sin(yaw), Math.cos(yaw)))
-    const free = THREE.MathUtils.smoothstep(turned + Math.abs(pitch) + Math.abs(zoom - 1) * 0.8 + pan.length(), 0, 0.7)
+    const free = 1 // always a centred lens: an off-centre one shears square furniture
     x += ((tall ? 0.5 : 0.46) * w - x) * free
     y += ((tall ? 0.38 : 0.5) * h - y) * free
 
@@ -420,7 +411,7 @@ export class World {
   }
 
   /** What is under the pointer: a thing, a spot on the floor, or nothing. */
-  pick(x: number, y: number): { thing?: Thing; floor?: THREE.Vector3; cat?: boolean } {
+  pick(x: number, y: number): { thing?: Thing; floor?: THREE.Vector3 } {
     const s = this.stages.get(this.mode)
     if (!s) return {}
     this.ray.setFromCamera(new THREE.Vector2((x / this.size.w) * 2 - 1, 1 - (y / this.size.h) * 2), this.camera)
@@ -428,7 +419,6 @@ export class World {
     if (!hit) return {}
     let o: THREE.Object3D | null = hit.object
     while (o) {
-      if (o === s.cat) return { cat: true }
       const thing = s.room.things.find((t) => t.parts.includes(o!))
       if (thing) return { thing }
       o = o.parent
@@ -459,6 +449,7 @@ export class World {
   act(a: Act, secs = 3, then?: () => void) {
     const s = this.stages.get(this.mode)!
     if (a === "drink") return this.run([...this.home(s), { act: a, secs, then }])
+    if (a === "sit") this.view("desk")
     if (a === "sit") return this.run([...this.home(s), { act: "type", secs: 0.1, then }])
     if (a === "sleep" && !s.room.bed) return this.run([...this.home(s), { act: "desk-nap", secs: 8, then }])
     if (a === "sleep") return this.run([...this.leaveChair(s), { walk: s.room.things.find((t) => t.id === "bed")!.stand }, { act: "sleep", secs: 10, then }, { walk: s.room.aisle }, ...[{ walk: s.room.seat.pos, face: s.room.seat.ry }]])
@@ -471,7 +462,10 @@ export class World {
     const s = this.stages.get(this.mode)!
     const t = s.room.things.find((x) => x.id === id)
     if (!t?.stand) return this.act(a, secs, then)
-    this.run([...this.leaveChair(s), { walk: t.stand, face: t.face }, { act: a, secs, then: () => { then?.(); this.onArrive(id, a) } }])
+    const beside = a === "present" && s.room.board
+    const stand = beside ? s.room.board!.spot : t.stand
+    const face = beside ? s.room.board!.ry - 0.5 : t.face
+    this.run([...this.leaveChair(s), { walk: stand, face }, { act: a, secs, then: () => { then?.(); this.onArrive(id, a) } }])
   }
 
   walkTo(p: THREE.Vector3) {
@@ -526,17 +520,6 @@ export class World {
   setScale(head: number, body = 1) {
     this.bodySize = body
     for (const s of this.stages.values()) s.him.head.scale.setScalar(head)
-  }
-  cat(show: boolean) {
-    const s = this.stages.get(this.mode)!
-    s.cat.visible = show
-    if (!show) return
-    s.cat.position.set(this.mode === "personal" ? 0.32 : -0.3, this.mode === "personal" ? 0 : 0.75, this.mode === "personal" ? -2.7 : -2.6)
-    s.cat.rotation.y = -0.5
-    this.burst("#ff8fb0", s.cat.position.clone().add(new THREE.Vector3(0, 0.45, 0)), 10)
-  }
-  hasCat() {
-    return this.stages.get(this.mode)?.cat.visible ?? false
   }
 
   /** Little square particles. */
@@ -634,8 +617,11 @@ export class World {
       p.head = [0.34, sin(t * 1.6) * 0.08, 0]
     }
     const set = (l: [number, number], r: [number, number], head: Pose["head"], lean = 0) => Object.assign(p, { armL: l, armR: r, head, lean })
-    if (a === "present") set([-0.7 + sin(t * 3) * 0.25, 0.25], [-0.25, -1.75 + sin(t * 2) * 0.35], [0, sin(t * 1.2) > 0 ? -0.6 : 0, 0])
-    if (a === "write") set([0, -0.1], [-1.85 + sin(t * 9) * 0.12, sin(t * 2.3) * 0.35], [-0.1, sin(t * 2.3) * -0.15, 0])
+    if (a === "present") {
+      const talking = sin(t * 1.4) > 0 // face the viewer, then point at the next line
+      set(talking ? [-0.9 + sin(t * 5) * 0.12, -0.35] : [0, -0.06], [-0.15, -2.05 + Math.floor((t * 0.7) % 3) * 0.16], [talking ? 0 : -0.08, talking ? 0.5 : -0.85, 0])
+    }
+    if (a === "write") set([0, -0.1], [-1.6 + sin(t * 9) * 0.07, sin(t * 2.3) * 0.22], [-0.1, sin(t * 2.3) * -0.15, 0])
     if (a === "water") set([0.1, -0.1], [-1.05 + sin(t * 2) * 0.1, 0], [0.35, 0, 0], 0.15)
     if (a === "admire") set([0.45, -0.1], [0.45, 0.1], [0.25, 0, sin(t) * 0.15], 0.28)
     if (a === "browse") set([0, -0.1], [-2.0 + sin(t * 1.5) * 0.45, sin(t * 2.2) * 0.3], [-0.1, sin(t * 2.2) * -0.3, 0])
@@ -681,11 +667,14 @@ export class World {
       const spot = s.queue.find((q) => q.walk && q.face !== undefined)
       const at = a === "sleep" && s.room.bed ? s.room.bed.feet.clone() : (spot?.walk ?? s.him.root.position).clone().setY(1.05)
       const face = spot?.face ?? s.him.root.rotation.y
-      const turn = a === "present" ? 0.1 : a === "write" || a === "browse" || a === "gaze" || a === "stare" ? 2.5 : 0.8
+      const turn = a === "present" ? 0.1 : a === "write" || a === "browse" || a === "gaze" || a === "stare" ? 2.5 : a === "water" || a === "admire" ? -0.9 : 0.8
+      const board = s.room.board
+      const onBoard = board && (a === "present" || a === "write")
       const key = s.queue[0]
       if (key !== this.framed) {
         this.framed = key
-        this.shot(at, a === "dance" || a === "jump" ? 0 : face + turn, a === "present" ? 0.85 : 0.72, a === "sleep" ? 0.65 : 0.15)
+        if (onBoard) this.shot(board.mid, board.ry + (a === "write" ? 0.85 : 0.2), 1.35, 0.22)
+        else this.shot(at, a === "dance" || a === "jump" ? 0 : face + turn, a === "water" || a === "admire" ? 0.95 : 0.72, a === "sleep" ? 0.65 : a === "water" || a === "admire" ? 0.6 : 0.15)
       }
     } else if (this.auto && !this.hold && !s.queue.length) {
       this.auto = false
@@ -756,15 +745,17 @@ export class World {
     const size = (s.seated ? s.room.seat.size : UP) * this.bodySize
     root.scale.setScalar(root.scale.x + (size - root.scale.x) * (1 - Math.pow(0.002, dt)))
 
-    const prop = act === "present" || act === "write" ? "stick" : act === "water" ? "can" : ""
+    const prop = act === "present" ? "stick" : act === "write" ? "marker" : act === "water" ? "can" : ""
     if (!him.hand.getObjectByName("stick")) {
       const stick = group(him.hand); stick.name = "stick"
       box(stick, "paper", 0.03, 0.5, 0.03, 0, -0.22, 0)
       const can = group(him.hand); can.name = "can"
+      const marker = group(him.hand); marker.name = "marker"
+      box(marker, "wine", 0.035, 0.12, 0.035, 0, -0.06, 0)
       box(can, "metal", 0.17, 0.15, 0.14, 0, -0.08, 0.04)
       box(can, "metal", 0.04, 0.04, 0.18, 0, -0.06, 0.18)
     }
-    for (const n of ["stick", "can"]) him.hand.getObjectByName(n)!.visible = n === prop
+    for (const n of ["stick", "can", "marker"]) him.hand.getObjectByName(n)!.visible = n === prop
     if (act === "water" && running && Math.random() < 0.3) this.burst("#6fb8ff", him.hand.localToWorld(new THREE.Vector3(0, -0.06, 0.28)), 1)
     s.book.visible = act === "read"
     s.book.position.y = s.seated ? 0.9 : 1.0
@@ -787,7 +778,6 @@ export class World {
       z.material.opacity = 1 - f
     })
 
-    if (s.cat.visible) s.cat.children[1].rotation.y = Math.sin(t * 1.4) * 0.45
     if (this.party && this.playing && Math.random() < 0.5) {
       const colors = ["#ff4d6d", "#ffd166", "#3df28b", "#4cc9f0", "#c77dff"]
       this.burst(colors[Math.floor(Math.random() * 5)], new THREE.Vector3((Math.random() - 0.5) * 2.4, 2.3, -2.4 - Math.random() * 1.5), 2, 1.6)

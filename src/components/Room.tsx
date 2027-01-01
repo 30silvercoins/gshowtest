@@ -143,7 +143,7 @@ export function Room({ mode, playing, watching, onReady }: { mode: Mode; playing
     }
     if (e.pointerType !== "mouse") return
     const hit = w.pick(e.clientX, e.clientY)
-    const name = hit.cat ? "Cat" : hit.thing?.name
+    const name = hit.thing?.name
     // The posters keep their quiet, unlabelled doors.
     setHover(name && !["exact", "dead"].includes(hit.thing?.id ?? "") ? { name, x: e.clientX, y: e.clientY } : null)
     e.currentTarget.toggleAttribute("data-point", Boolean(name))
@@ -156,7 +156,6 @@ export function Room({ mode, playing, watching, onReady }: { mode: Mode; playing
     if (!w || !d || d.far > 8 || e.button > 0 || e.type === "pointercancel") return
     if (wheel) return setWheel(null)
     const hit = w.pick(e.clientX, e.clientY)
-    if (hit.cat) return openWheel("cat", e.clientX, e.clientY)
     if (hit.thing?.id === "daniel" && poke()) return
     if (hit.thing) return openWheel(hit.thing.id, e.clientX, e.clientY)
     if (hit.floor) w.walkTo(hit.floor)

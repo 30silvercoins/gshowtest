@@ -30,6 +30,7 @@ export interface Room {
   /** Walkable patch of floor: x min, x max, z min, z max. */
   floor: [number, number, number, number]
   things: Thing[]
+  board?: { mid: THREE.Vector3; spot: THREE.Vector3; ry: number }
   bed?: { feet: THREE.Vector3; ry: number }
   cuts: Cut[]
   ceiling: THREE.Object3D
@@ -319,8 +320,8 @@ function table(root: THREE.Object3D, x: number, z: number, ry: number, w: number
 function chairAt(root: THREE.Object3D, pos: THREE.Vector3, ry: number) {
   const g = group(root, pos.x, 0, pos.z, ry)
   box(g, "leather", 0.5, 0.08, 0.46, 0, 0.51, 0)
-  box(g, "leather", 0.5, 0.64, 0.08, 0, 0.87, -0.23)
-  for (const a of [-0.21, 0.21]) for (const b of [-0.19, 0.19]) box(g, "oakDark", 0.07, 0.47, 0.07, a, 0.235, b)
+  box(g, "leather", 0.5, 0.64, 0.08, 0, 0.87, -0.19)
+  for (const a of [-0.215, 0.215]) for (const b of [-0.195, 0.195]) box(g, "oakDark", 0.07, 0.47, 0.07, a, 0.235, b)
 }
 /** Rest objects on a surface: centred on (x, z), lowest point exactly at y. */
 function settle(objs: THREE.Object3D[], to: THREE.Vector3) {
@@ -341,7 +342,7 @@ export function buildPro(): Room {
   const px = (n: number, z: number) => (n * z) / lens.f
   const corner = v3(0.336, 0, -5.5)
   const H = 2.61
-  const s = shell(root, lens, corner, 0.749, 0.749 - Math.PI / 2, 4.2, 3.9, H)
+  const s = shell(root, lens, corner, 0.749, 0.749 - Math.PI / 2, 3.6, 3.5, H)
   const { left, right } = s
   backWalls(s.farL, s.farR)
 
@@ -424,7 +425,6 @@ export function buildPro(): Room {
   const shelf = blockShelf(shelfAt, P(760, 500, z).x, P(1048, 500, z).x, top, 0.32, 2, 5, 31)
   const potTop = box(bookcase, "pot", px(36, 4.65), px(42, 4.65), px(36, 4.65), P(858, 228, 4.65).x, P(858, 228, 4.65).y, -4.7)
   const vine = plant(bookcase, P(895, 190, 4.55), 0.14, 0.13, 45, 3)
-  const trail = plant(bookcase, P(930, 290, 4.5), 0.045, 0.16, 20, 4)
 
   const th = 0.749 - Math.PI / 2
   const seatPos = v3(P(735, 478, 3.3).x, 0, -3.3)
@@ -460,7 +460,7 @@ export function buildPro(): Room {
   const books = group(root)
   ;[["paper", 962, 30], ["black", 928, 34], ["tan", 893, 32]].forEach(([m, v, h], i) => {
     const sz = 2.5
-    box(books, m as string, px(270 - i * 18, sz), px(h as number, sz), 0.22, P(122 - i * 6, v as number, sz).x, P(122 - i * 6, v as number, sz).y, -sz).rotation.y = 0.12 - i * 0.07
+    box(books, m as string, px(270 - i * 18, sz), px(h as number, sz), 0.22, P(122 - i * 6, v as number, sz).x, P(122 - i * 6, v as number, sz).y, -sz)
   })
 
   // Laptop, with the slash of light on its lid.
@@ -473,8 +473,8 @@ export function buildPro(): Room {
   box(mug, "soil", px(62, 2), 0.01, px(62, 2), 0, px(58, 2), 0)
   const pens = group(root, P(1140, 1052, 1.95).x, P(1140, 1052, 1.95).y, -1.95)
   box(pens, "black", px(118, 1.95), px(100, 1.95), px(90, 1.95))
-  ;[[-30, "blue", 0.12], [-4, "metal", -0.05], [22, "wine", 0.18], [40, "black", -0.16]].forEach(([u, m, r]) => {
-    box(pens, m as string, 0.012, 0.13, 0.012, px(u as number, 1.95), px(84, 1.95), 0).rotation.z = r as number
+  ;[[-36, "blue", 0], [-12, "metal", 0], [12, "wine", 0], [36, "black", 0]].forEach(([u, m]) => {
+    box(pens, m as string, 0.012, 0.13, 0.012, px(u as number, 1.95), px(84, 1.95), 0)
   })
 
   chairAt(root, seatPos, th)
@@ -496,6 +496,9 @@ export function buildPro(): Room {
   const aisleLight = new THREE.PointLight("#c9b8ff", 1.1, 2.6)
   aisleLight.position.set(-0.1, 2.0, -3.6)
   root.add(sky, lamp, lamp.target, halo, screenLight, fill, aisleLight)
+  for (const o of [tower, pot, soil, bush, books, mug, pens]) o.rotation.y = th
+  for (const y of [0.16, 0.11]) box(tower, "metal", 0.12, 0.012, 0.005, 0, y, 0.102)
+  box(tower, glow("#6fb8ff", 2), 0.022, 0.022, 0.005, 0, 0.22, 0.102)
   const moved = settle([lampG], on(-0.66, 0.12))
   for (const o of [lamp, lamp.target, halo]) o.position.add(moved)
   settle([tower], on(-0.62, -0.24))
@@ -515,9 +518,17 @@ export function buildPro(): Room {
   }
 
   const stand = (x: number, z: number) => v3(x, 0, z)
-  const thing = (id: string, name: string, parts: THREE.Object3D[], at_?: THREE.Vector3, look?: THREE.Vector3): Thing => ({ id, name, parts, stand: at_, face: at_ && look ? turnTo(at_, look) : 0 })
+  /** He always turns towards the thing itself, wherever it has been put. */
+  const thing = (id: string, name: string, parts: THREE.Object3D[], at_?: THREE.Vector3): Thing => {
+    parts[0].updateWorldMatrix(true, true)
+    return { id, name, parts, stand: at_, face: at_ ? turnTo(at_, new THREE.Box3().setFromObject(parts[0]).getCenter(new THREE.Vector3())) : 0 }
+  }
+
+  const onWall = (x: number, y: number, z: number) => right.group.localToWorld(v3(x, y, z))
+  const boardThing = (_: string, x: number, z: number, turn: number): Thing => ({ id: "board", name: "Whiteboard", parts: [whiteboard], stand: onWall(x, 0, z).setY(0), face: right.group.rotation.y + turn })
 
   return {
+    board: { spot: onWall(bx1 + 0.02, 0, 0.55).setY(0), mid: onWall(mx + 0.1, 1.15, 0.3), ry: right.group.rotation.y },
     lens,
     root,
     pivot: v3(0, 1.05, -3.2),
@@ -540,11 +551,11 @@ export function buildPro(): Room {
       thing("laptop", "Laptop", [laptop]),
       thing("lamp", "Desk lamp", [bulb, lampG]),
       thing("mug", "Mug", [mug]),
-      thing("plant", "Plant", [bush, pot, soil], stand(-0.6, -3.9), P(232, 700, pz)),
-      thing("window", "Window", [glass, frames, out.g], stand(-0.6, -4.15), v3(-1.4, 0, -4.3)),
-      thing("bookshelf", "Bookshelf", [shelf, potTop, vine, trail], stand(0.3, -4.15), v3(0, 0, 0)),
-      thing("board", "Whiteboard", [whiteboard], right.group.localToWorld(v3(bx1 - 0.05, 0, 0.55)).setY(0), right.group.localToWorld(v3(bx1 - 0.05, 0, 2)).setY(0)),
-      thing("poster", "Blank poster", [blank], stand(-0.2, -4.35), v3(-0.6, 0, -5.2)),
+      thing("plant", "Plant", [bush, pot, soil], stand(on(-0.36, 0.22).x - side.x * 0.75, on(-0.36, 0.22).z - side.z * 0.75)),
+      thing("window", "Window", [glass, frames, out.g], stand(-0.6, -4.15)),
+      thing("bookshelf", "Bookshelf", [shelf, potTop, vine], stand(0.3, -4.15)),
+      boardThing("write", bx1 - 0.22, 0.68, Math.PI),
+      thing("poster", "Blank poster", [blank], stand(-0.2, -4.35)),
     ],
     set: {
       lamp(on) {
@@ -769,7 +780,11 @@ export function buildPersonal(): Room {
   }
 
   const stand_ = (x: number, z: number) => v3(x, 0, z)
-  const thing = (id: string, name: string, parts: THREE.Object3D[], at_?: THREE.Vector3, look?: THREE.Vector3): Thing => ({ id, name, parts, stand: at_, face: at_ && look ? turnTo(at_, look) : 0 })
+  /** He always turns towards the thing itself, wherever it has been put. */
+  const thing = (id: string, name: string, parts: THREE.Object3D[], at_?: THREE.Vector3): Thing => {
+    parts[0].updateWorldMatrix(true, true)
+    return { id, name, parts, stand: at_, face: at_ ? turnTo(at_, new THREE.Box3().setFromObject(parts[0]).getCenter(new THREE.Vector3())) : 0 }
+  }
   // Lying down: head on the pillow against the wall, feet towards the foot of the bed.
   const feet = bedAt.localToWorld(v3(bm, 0, bz0 + Math.min(1.66, 32 * u - 0.1)))
   const headward = v3(0, 0, -1).applyQuaternion(bedAt.quaternion)
@@ -795,11 +810,11 @@ export function buildPersonal(): Room {
     rim: new THREE.Color("#7a2c22"),
     things: [
       thing("laptop", "Laptop", [laptop]),
-      thing("bookshelf", "Bookshelf", [shelf, extras], stand_(-0.5, -2.7), v3(0.2, 0, -0.5)),
-      thing("bed", "Bed", [bedG], stand_(0.15, -2.8), v3(0.8, 0, -3.8)),
-      thing("window", "Window", [glass, view.g, sill, drapes], stand_(1.45, -2.95), v3(2.2, 0, -3.6)),
-      thing("alarm", "Alarm clock", [stand], stand_(1.4, -3.0), v3(2.1, 0, -3.7)),
-      thing("monitor", "Monitor", [tv], stand_(0.62, -1.95), v3(1.3, 0, -1.7)),
+      thing("bookshelf", "Bookshelf", [shelf, extras], stand_(-0.5, -2.7)),
+      thing("bed", "Bed", [bedG], stand_(0.15, -2.8)),
+      thing("window", "Window", [glass, view.g, sill, drapes], stand_(1.45, -2.95)),
+      thing("alarm", "Alarm clock", [stand], stand_(1.4, -3.0)),
+      thing("monitor", "Monitor", [tv], stand_(0.62, -1.95)),
       thing("exact", "The God exists in exact time poster", [exact]),
       thing("dead", "A red poster on the wall", [dead]),
     ],
