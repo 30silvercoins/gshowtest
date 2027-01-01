@@ -309,6 +309,29 @@ function plant(parent: THREE.Object3D, center: THREE.Vector3, sx: number, sy: nu
   return bake(g)
 }
 
+/* Rectangular block furniture, legs flush with the corners. */
+function table(root: THREE.Object3D, x: number, z: number, ry: number, w: number, d: number, h: number) {
+  const g = group(root, x, 0, z, ry)
+  box(g, "desk", w, 0.08, d, 0, h - 0.04, 0)
+  for (const a of [-1, 1]) for (const b of [-1, 1]) box(g, "oakDark", 0.08, h - 0.08, 0.08, a * (w / 2 - 0.04), (h - 0.08) / 2, b * (d / 2 - 0.04))
+  return g
+}
+function chairAt(root: THREE.Object3D, pos: THREE.Vector3, ry: number) {
+  const g = group(root, pos.x, 0, pos.z, ry)
+  box(g, "leather", 0.5, 0.08, 0.46, 0, 0.51, 0)
+  box(g, "leather", 0.5, 0.64, 0.08, 0, 0.87, -0.23)
+  for (const a of [-0.21, 0.21]) for (const b of [-0.19, 0.19]) box(g, "oakDark", 0.07, 0.47, 0.07, a, 0.235, b)
+}
+/** Rest objects on a surface: centred on (x, z), lowest point exactly at y. */
+function settle(objs: THREE.Object3D[], to: THREE.Vector3) {
+  const b = new THREE.Box3()
+  objs.forEach((o) => { o.updateWorldMatrix(true, true); b.expandByObject(o) })
+  const c = b.getCenter(new THREE.Vector3())
+  const d = v3(to.x - c.x, to.y - b.min.y, to.z - c.z)
+  objs.forEach((o) => o.position.add(d))
+  return d
+}
+
 /* ---------- professional: the study at night ---------- */
 export function buildPro(): Room {
   const lens: Lens = { f: 1800, cx: 720, cy: 500, eye: 1.4 }
@@ -318,7 +341,7 @@ export function buildPro(): Room {
   const px = (n: number, z: number) => (n * z) / lens.f
   const corner = v3(0.336, 0, -5.5)
   const H = 2.61
-  const s = shell(root, lens, corner, 0.749, -0.689, 5, 4.6, H)
+  const s = shell(root, lens, corner, 0.749, 0.749 - Math.PI / 2, 4.2, 3.9, H)
   const { left, right } = s
   backWalls(s.farL, s.farR)
 
@@ -387,12 +410,11 @@ export function buildPro(): Room {
   }, 9)
   const whiteboard = framed(right.group, right.local(1080, 400).x, right.local(1470, 400).x, right.local(1270, 590).y, right.local(1270, 210).y, new THREE.MeshStandardMaterial({ map: board, roughness: 0.5 }), "oakDark")
 
-  // Low shelf under the board.
-  for (const [v0, v1] of [[722, 748], [800, 816], [884, 908]]) right.block("oakDark", 1070, v0, 1490, v1, 0.34)
-  for (const [u0, v0, u1, v1, m] of [[1132, 750, 1238, 800, "tan"], [1262, 748, 1296, 800, "slate"], [1300, 756, 1336, 800, "blue"], [1352, 830, 1440, 884, "grey"], [1100, 822, 1125, 884, "wine"]] as const)
-    right.block(m, u0, v0, u1, v1, 0.22, 0.06)
-  right.block("oakDark", 1072, 728, 1096, 1000, 0.34)
-  right.block("oakDark", 1330, 748, 1348, 1000, 0.34)
+  // Low shelf under the board: symmetrical, standing on the floor.
+  const bx0 = right.local(1080, 400).x, bx1 = right.local(1470, 400).x, mx = (bx0 + bx1) / 2, bw = bx1 - bx0
+  for (const y of [0.04, 0.3, 0.56]) box(right.group, "oakDark", bw, 0.05, 0.3, mx, y, 0.15)
+  for (const x of [bx0 + 0.025, mx, bx1 - 0.025]) box(right.group, "oakDark", 0.05, 0.56, 0.3, x, 0.28, 0.15)
+  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) box(right.group, ["tan", "slate", "blue", "wine"][i], 0.06, 0.2, 0.2, mx + s * (0.12 + i * 0.07), 0.425, 0.14)
 
   // Bookshelf blocks in the corner, with a trailing plant on top.
   const z = 4.6
@@ -404,15 +426,13 @@ export function buildPro(): Room {
   const vine = plant(bookcase, P(895, 190, 4.55), 0.14, 0.13, 45, 3)
   const trail = plant(bookcase, P(930, 290, 4.5), 0.045, 0.16, 20, 4)
 
-  // Desk, with legs so it holds up from every side.
-  const deskTop = [G(10, 815, 0.75), G(1660, 1000, 0.75), G(1660, 1340, 0.75), G(-320, 1340, 0.75)]
-  slab(root, "desk", deskTop, v3(0, -0.07, 0))
-  const centre = deskTop.reduce((a, p) => a.add(p), v3(0, 0, 0)).multiplyScalar(0.25)
-  for (const p of deskTop) {
-    const q = p.clone().lerp(centre, 0.07)
-    box(root, "oakDark", 0.08, 0.68, 0.08, q.x, 0.34, q.z)
-  }
-  const mirror = gloss(deskTop.map((p): [number, number] => [p.x, p.z]), 0.752, 0.24)
+  const th = 0.749 - Math.PI / 2
+  const seatPos = v3(P(735, 478, 3.3).x, 0, -3.3)
+  const fwd = v3(Math.sin(th), 0, Math.cos(th)), side = v3(Math.cos(th), 0, -Math.sin(th))
+  const mid = seatPos.clone().addScaledVector(fwd, 0.72)
+  const on = (x: number, z: number) => mid.clone().addScaledVector(side, x).addScaledVector(fwd, z).setY(0.75)
+  table(root, mid.x, mid.z, th, 1.7, 0.78, 0.75)
+  const mirror = gloss(([[-0.85, -0.39], [0.85, -0.39], [0.85, 0.39], [-0.85, 0.39]] as const).map(([x, z]): [number, number] => [on(x, z).x, on(x, z).z]), 0.752, 0.18)
   root.add(mirror)
 
   // Desk lamp.
@@ -432,19 +452,19 @@ export function buildPro(): Room {
   const bulb = box(lampG, bulbMat, px(130, lz), px(9, lz), 0.16, P(264, 469, lz).x, P(264, 469, lz).y, -lz)
 
   // Dark tower, potted plant, stack of books.
-  box(root, "black", px(118, 3.25), px(315, 3.25), 0.2, P(92, 684, 3.25).x, P(92, 684, 3.25).y, -3.25)
+  const tower = box(root, "black", px(118, 3.25), px(315, 3.25), 0.2, P(92, 684, 3.25).x, P(92, 684, 3.25).y, -3.25)
   const pz = 3.2
   const pot = box(root, "pot", px(108, pz), px(100, pz), px(100, pz), P(224, 774, pz).x, P(224, 774, pz).y, -pz)
   const soil = box(root, "soil", px(94, pz), 0.02, px(86, pz), P(224, 724, pz).x, P(224, 724, pz).y, -pz)
   const bush = plant(root, P(232, 662, pz), 0.13, 0.11, 70, 8)
+  const books = group(root)
   ;[["paper", 962, 30], ["black", 928, 34], ["tan", 893, 32]].forEach(([m, v, h], i) => {
     const sz = 2.5
-    box(root, m as string, px(270 - i * 18, sz), px(h as number, sz), 0.22, P(122 - i * 6, v as number, sz).x, P(122 - i * 6, v as number, sz).y, -sz).rotation.y = 0.12 - i * 0.07
+    box(books, m as string, px(270 - i * 18, sz), px(h as number, sz), 0.22, P(122 - i * 6, v as number, sz).x, P(122 - i * 6, v as number, sz).y, -sz).rotation.y = 0.12 - i * 0.07
   })
 
   // Laptop, with the slash of light on its lid.
-  const lapAt = G(610, 900, 0.752)
-  const laptop = blockLaptop(root, lapAt, turnTo(lapAt, v3(P(735, 478, 3.3).x, 0, -3.3)), "#4f7ad8", "#9fc4ff")
+  const laptop = blockLaptop(root, on(0, -0.2), th + Math.PI, "#4f7ad8", "#9fc4ff")
 
   // Mug and pens.
   const mug = group(root, P(936, 1012, 2.0).x, P(936, 1012, 2.0).y, -2.0)
@@ -457,13 +477,7 @@ export function buildPro(): Room {
     box(pens, m as string, 0.012, 0.13, 0.012, px(u as number, 1.95), px(84, 1.95), 0).rotation.z = r as number
   })
 
-  // Office chair.
-  const chair = group(root, 0.2, 0, -3.42, -0.25)
-  box(chair, "leather", 0.5, 0.09, 0.46, -0.1, 0.52, 0.04)
-  box(chair, "leather", 0.52, 0.76, 0.1, 0.06, 0.95, -0.2)
-  box(chair, "black", 0.5, 0.035, 0.12, 0.06, 1.27, -0.19)
-  box(chair, "black", 0.08, 0.44, 0.08, -0.1, 0.27, 0.02)
-  for (let i = 0; i < 5; i++) box(chair, "black", 0.06, 0.05, 0.3, -0.1 + Math.sin(i * 1.257) * 0.14, 0.04, 0.02 + Math.cos(i * 1.257) * 0.14).rotation.y = i * 1.257
+  chairAt(root, seatPos, th)
 
   // Lights.
   const sky = new THREE.HemisphereLight("#9aa6d0", "#33241a", 1.0)
@@ -482,6 +496,14 @@ export function buildPro(): Room {
   const aisleLight = new THREE.PointLight("#c9b8ff", 1.1, 2.6)
   aisleLight.position.set(-0.1, 2.0, -3.6)
   root.add(sky, lamp, lamp.target, halo, screenLight, fill, aisleLight)
+  const moved = settle([lampG], on(-0.66, 0.12))
+  for (const o of [lamp, lamp.target, halo]) o.position.add(moved)
+  settle([tower], on(-0.62, -0.24))
+  settle([pot, soil, bush], on(-0.36, 0.22))
+  settle([books], on(0.06, 0.22))
+  settle([mug], on(0.44, -0.1))
+  settle([pens], on(0.66, 0.16))
+  screenLight.position.copy(on(0, -0.1)).setY(0.98)
 
   let day = false, red = false
   const apply = () => {
@@ -492,7 +514,6 @@ export function buildPro(): Room {
     sky.color.set(day ? "#dbe8ff" : "#9aa6d0")
   }
 
-  const seatPos = v3(P(735, 478, 3.3).x, 0, -3.3)
   const stand = (x: number, z: number) => v3(x, 0, z)
   const thing = (id: string, name: string, parts: THREE.Object3D[], at_?: THREE.Vector3, look?: THREE.Vector3): Thing => ({ id, name, parts, stand: at_, face: at_ && look ? turnTo(at_, look) : 0 })
 
@@ -500,7 +521,7 @@ export function buildPro(): Room {
     lens,
     root,
     pivot: v3(0, 1.05, -3.2),
-    seat: { pos: seatPos, ry: -0.32, size: 0.86, pose: sitting(0.75) },
+    seat: { pos: seatPos, ry: th, size: 0.86, pose: sitting(0.75) },
     aisle: v3(-0.3, 0, -3.95),
     floor: [-0.85, 1.25, -4.4, -3.6],
     cuts: [...s.cuts, { group: bookcase, point: v3(0, 0, -z - 0.32), normal: v3(0, 0, 1) }],
@@ -522,7 +543,7 @@ export function buildPro(): Room {
       thing("plant", "Plant", [bush, pot, soil], stand(-0.6, -3.9), P(232, 700, pz)),
       thing("window", "Window", [glass, frames, out.g], stand(-0.6, -4.15), v3(-1.4, 0, -4.3)),
       thing("bookshelf", "Bookshelf", [shelf, potTop, vine, trail], stand(0.3, -4.15), v3(0, 0, 0)),
-      thing("board", "Whiteboard", [whiteboard], stand(1.0, -4.3), v3(1.6, 0, -4.7)),
+      thing("board", "Whiteboard", [whiteboard], right.group.localToWorld(v3(bx1 - 0.05, 0, 0.55)).setY(0), right.group.localToWorld(v3(bx1 - 0.05, 0, 2)).setY(0)),
       thing("poster", "Blank poster", [blank], stand(-0.2, -4.35), v3(-0.6, 0, -5.2)),
     ],
     set: {
@@ -551,7 +572,7 @@ export function buildPersonal(): Room {
   const G = (u: number, v: number, y: number) => onLevel(lens, u, v, y)
   const corner = v3(0.715, 0, -4.95)
   const H = 2.72
-  const s = shell(root, lens, corner, 0.8186, -0.714, 4.9, 4.1, H)
+  const s = shell(root, lens, corner, 0.8186, 0.8186 - Math.PI / 2, 4.2, 3.3, H)
   const { left, right } = s
   backWalls(s.farL, s.farR)
 
@@ -634,7 +655,7 @@ export function buildPersonal(): Room {
   rail.quaternion.setFromUnitVectors(v3(1, 0, 0), r1.clone().sub(r0).normalize())
 
   // The bed, with Minecraft's own proportions: 16 x 32 pixels, 9 high, on four 3-pixel legs.
-  const bedAt = group(root, corner.x, 0, corner.z, -0.714)
+  const bedAt = group(root, corner.x, 0, corner.z, 0.8186 - Math.PI / 2)
   bedAt.updateMatrixWorld(true)
   const onBed = (u: number, v: number) => bedAt.worldToLocal(G(u, v, 0.56))
   const [hl, hr, fr, fl] = [onBed(842, 516), onBed(1064, 547), onBed(880, 646), onBed(636, 566)]
@@ -657,7 +678,7 @@ export function buildPersonal(): Room {
   side("bedFoot", bw, 6 * u, bm, 6 * u, bz0 + 32 * u, 0, 0)
 
   // Nightstand and alarm clock.
-  const stand = group(root, corner.x, 0, corner.z, -0.714)
+  const stand = group(root, corner.x, 0, corner.z, 0.8186 - Math.PI / 2)
   const n0 = right.local(1090, 560, 0.46).x
   const n1 = right.local(1204, 560, 0.46).x
   const nh = right.local(1140, 514, 0.46).y
@@ -685,24 +706,21 @@ export function buildPersonal(): Room {
   face.position.z = 0.047
   alarm.add(face)
 
-  // Desk, laptop and the red keyboard.
-  const deskPts = [G(-90, 838, 0.74), G(446, 828, 0.74), G(770, 946, 0.74), G(716, 1190, 0.74)]
-  slab(root, "desk", deskPts, v3(0, -0.07, 0))
-  const centre = deskPts.reduce((sum, p) => sum.add(p), v3(0, 0, 0)).multiplyScalar(0.25)
-  for (const p of deskPts) {
-    const q = p.clone().lerp(centre, 0.1)
-    box(root, "oakDark", 0.07, 0.67, 0.07, q.x, 0.335, q.z)
-  }
-  const lapAt = G(390, 925, 0.742)
-  const laptop = blockLaptop(root, lapAt, turnTo(lapAt, v3(P(540, 505, 1.83).x, 0, -1.83)), "#ff4b2e", "#ff8a6a")
+  const th = 0.8186 - Math.PI / 2
+  const seatPos = v3(P(540, 505, 1.83).x, 0, -1.83)
+  const fwd = v3(Math.sin(th), 0, Math.cos(th))
+  const dm = seatPos.clone().addScaledVector(fwd, 0.62)
+  table(root, dm.x, dm.z, th, 1.4, 0.62, 0.74)
+  const lp = seatPos.clone().addScaledVector(fwd, 0.47).setY(0.74)
+  const laptop = blockLaptop(root, lp, th + Math.PI, "#ff4b2e", "#ff8a6a")
 
-  // Dresser with a monitor, right edge.
-  const dTop = [G(1318, 862, 0.72), G(1382, 748, 0.72), G(1640, 772, 0.72), G(1640, 912, 0.72)]
-  slab(root, "oak", dTop, v3(0, -0.06, 0))
-  slab(root, "oakDark", dTop.map((p) => v3(p.x + 0.03, 0.66, p.z)), v3(0, -0.66, 0))
-  const tv = group(root)
-  const corners = [P(1388, 590, 1.82), P(1570, 560, 1.62), P(1570, 850, 1.62), P(1388, 838, 1.82)]
-  slab(tv, "black", corners, v3(0.06, 0, -0.03))
+  // Dresser with a monitor, square to the walls.
+  const tv = group(root, 1.25, 0, -1.9, th)
+  box(tv, "oak", 0.72, 0.7, 0.46, 0, 0.35, 0)
+  box(tv, "oakDark", 0.76, 0.04, 0.5, 0, 0.72, 0)
+  box(tv, "black", 0.18, 0.04, 0.16, 0, 0.76, 0)
+  box(tv, "black", 0.06, 0.1, 0.06, 0, 0.83, 0)
+  box(tv, "black", 0.56, 0.42, 0.06, 0, 1.08, 0)
   const hello = canvasTexture(40, 40, (g) => {
     g.fillStyle = "#06120c"
     g.fillRect(0, 0, 40, 40)
@@ -715,21 +733,10 @@ export function buildPersonal(): Room {
   const offMat = new THREE.MeshStandardMaterial({ color: "#07070a", roughness: 0.1, metalness: 0.5 })
   const onMat = new THREE.MeshBasicMaterial({ map: hello })
   onMat.color.setScalar(1.8)
-  const inset = [P(1398, 604, 1.8), P(1556, 578, 1.61), P(1556, 832, 1.61), P(1398, 824, 1.8)]
-  const tvFace = slab(tv, offMat, inset, v3(0.001, 0, 0.001))
-  box(tv, "black", 0.12, 0.05, 0.16, P(1430, 852, 1.78).x, 0.745, -1.78)
-
-  // Desk chair.
-  const seatPos = v3(P(540, 505, 1.83).x, 0, -1.83)
-  const chair = group(root, seatPos.x, 0, seatPos.z, -0.5)
-  box(chair, "leather", 0.5, 0.82, 0.09, 0.03, 0.93, -0.24)
-  box(chair, "leather", 0.52, 0.09, 0.48, 0.02, 0.51, -0.02)
-  for (const side of [-1, 1]) {
-    box(chair, "black", 0.07, 0.05, 0.34, side * 0.32, 0.77, -0.03)
-    box(chair, "black", 0.05, 0.24, 0.05, side * 0.32, 0.64, -0.16)
-  }
-  box(chair, "black", 0.08, 0.42, 0.08, 0, 0.27, -0.03)
-  for (let i = 0; i < 5; i++) box(chair, "black", 0.06, 0.04, 0.3, Math.sin(i * 1.257) * 0.14, 0.05, Math.cos(i * 1.257) * 0.14).rotation.y = i * 1.257
+  const tvFace = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.36), offMat as THREE.Material)
+  tvFace.position.set(0, 1.08, 0.032)
+  tv.add(tvFace)
+  chairAt(root, seatPos, th)
 
   const mirror = gloss(s.corners, 0.003, 0.22)
   root.add(mirror)
@@ -771,7 +778,7 @@ export function buildPersonal(): Room {
     lens,
     root,
     pivot: v3(0, 0.95, -2.7),
-    seat: { pos: seatPos, ry: -0.25, size: 0.8, pose: sitting(0.8) },
+    seat: { pos: seatPos, ry: th, size: 0.8, pose: sitting(0.8) },
     aisle: v3(0.2, 0, -2.3),
     floor: [-0.75, 1.55, -3.0, -1.95],
     bed: { feet: v3(feet.x, 9 * u + 0.1, feet.z), ry: Math.atan2(-headward.x, -headward.z) },

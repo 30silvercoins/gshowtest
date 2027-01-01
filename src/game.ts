@@ -39,7 +39,6 @@ export const SECRETS: Record<string, string> = {
   drawing: "Found one of my drawings",
   vault: "Knocked four times on my name",
   negative: "Turned the world inside out",
-  cat: "Met whoever lives under the bed",
   moon: "Made the moon bleed",
   alarm: "Survived the 3:33 alarm",
   chapter: "Just one more chapter",
@@ -150,7 +149,7 @@ export function verbs(id: string, links: { official: string; denial: string }): 
         ],
       }
     case "lamp":
-      return { title: "Desk lamp", list: [v("Switch on or off", "bulb", () => { w.lamp(); blip("select") })] }
+      return { title: "Desk lamp", list: [v("Switch on or off", "bulb", () => { w.lamp(); w.peek("lamp"); blip("select") })] }
     case "mug":
       return { title: "Mug", list: [v("Take a sip", "cup", () => { perform("drink", 4) })] }
     case "plant":
@@ -158,21 +157,21 @@ export function verbs(id: string, links: { official: string; denial: string }): 
         title: "Plant",
         list: [
           v("Water it", "drop", () => {
-            w.use("plant", "think", 2.5, () => w.burst("#6fb8ff", w.headPoint(), 18))
+            w.use("plant", "water", 3.5, () => w.burst("#6fb8ff", w.headPoint(), 18))
             if (count("water") === 3) notify("Plant", "It is mostly water now.")
           }),
-          v("Admire", "eye", () => w.use("plant", "look", 3)),
+          v("Admire", "eye", () => w.use("plant", "admire", 4)),
         ],
       }
     case "window":
       return {
         title: "Window",
         list: [
-          v("Look outside", "eye", () => w.use("window", "think", 4)),
-          v(w.isDay ? "Make it night" : "Make it day", "sun", () => { w.day(); blip("select") }),
+          v("Look outside", "eye", () => w.use("window", "gaze", 5)),
+          v(w.isDay ? "Make it night" : "Make it day", "sun", () => { w.day(); w.peek("window"); blip("select") }),
           ...(personal
             ? [v("Watch the moon", "moon", () => {
-                w.use("window", "look", 3)
+                w.use("window", "gaze", 4)
                 if (count("moon") % 3 === 0) {
                   w.day(false)
                   w.moon(true)
@@ -192,26 +191,22 @@ export function verbs(id: string, links: { official: string; denial: string }): 
             if (personal && count("read") === 3) secret("chapter")
           }),
           v("Browse the spines", "eye", () => {
-            w.use("bookshelf", "think", 3)
+            w.use("bookshelf", "browse", 4)
             notify("Shelf", personal ? "Manhwa, manga, manhua, webnovels." : "Mostly things I meant to finish.")
           }),
         ],
       }
     case "board":
-      return { title: "Whiteboard", list: [v("Work it out", "idea", () => w.use("board", "think", 5, () => w.burst("#ffd166"))), v("Present it", "wave", () => w.use("board", "wave", 4))] }
+      return { title: "Whiteboard", list: [v("Work it out", "idea", () => w.use("board", "write", 5, () => w.burst("#ffd166"))), v("Present it", "wave", () => w.use("board", "present", 7))] }
     case "poster":
-      return { title: "Blank poster", list: [v("Stare at it", "eye", () => { w.use("poster", "look", 4); notify("Poster", "Still blank. Very corporate.") })] }
+      return { title: "Blank poster", list: [v("Stare at it", "eye", () => { w.use("poster", "stare", 4); notify("Poster", "Still blank. Very corporate.") })] }
     case "bed":
       return {
         title: "Bed",
         list: [
           v("Sleep", "moon", sleep),
-          v("Look under it", "cat", () => {
-            w.use("bed", "look", 3, () => {
-              w.cat(true)
-              blip("meow")
-              secret("cat")
-            })
+          v("Look under it", "eye", () => {
+            w.use("bed", "admire", 3, () => notify("Under the bed", "Dust. One lonely sock.", "personal"))
           }),
           v("Jump by it", "up", () => w.use("bed", "jump", 2.5)),
         ],
@@ -222,6 +217,7 @@ export function verbs(id: string, links: { official: string; denial: string }): 
         list: [
           v("Ring it", "bell", () => {
             blip("alarm")
+            if (count("ring") % 3) w.use("alarm", "cover", 2.5)
             w.burst("#ff4a50", undefined, 12)
             if (count("alarm") >= 3) {
               counts.alarm = 0
@@ -238,13 +234,12 @@ export function verbs(id: string, links: { official: string; denial: string }): 
         list: [
           v("Power", "bulb", () => {
             if (w.screen()) secret("monitor")
+            w.peek("monitor")
             blip("select")
           }),
-          v("Stand and look", "eye", () => w.use("monitor", "think", 3)),
+          v("Stand and look", "eye", () => w.use("monitor", "point", 3)),
         ],
       }
-    case "cat":
-      return { title: "Cat", list: [v("Pet", "heart", () => { blip("meow"); w.cat(true) }), v("Send home", "moon", () => w.cat(false))] }
     case "exact":
       return { title: "Poster", list: [v("Step through", "eye", () => { secret("door"); open(links.official) })] }
     case "dead":

@@ -6,7 +6,7 @@ import { Pipeline, type Quality } from "./pipeline"
 import { buildPersonal, buildPro, type Room, type Thing } from "./rooms"
 
 export type Mode = "pro" | "personal"
-export type Act = "type" | "wave" | "dance" | "jump" | "stretch" | "think" | "drink" | "read" | "sleep" | "desk-nap" | "stand" | "sit" | "look" | "dizzy"
+export type Act = "type" | "wave" | "dance" | "jump" | "stretch" | "think" | "drink" | "read" | "sleep" | "desk-nap" | "stand" | "sit" | "look" | "dizzy" | "present" | "write" | "water" | "admire" | "browse" | "gaze" | "cover" | "point" | "stare"
 export type View = "desk" | "close" | "left" | "right" | "above" | "behind"
 export type { Quality }
 export interface Rect { left: number; top: number; width: number; height: number }
@@ -95,19 +95,7 @@ function makeBook() {
 
 /** A small orange block cat who lives under the bed. */
 function makeCat() {
-  const g = new THREE.Group()
-  box(g, "catFur", 0.2, 0.17, 0.34, 0, 0.19, 0)
-  const head = group(g, 0, 0.31, 0.19)
-  box(head, "catFur", 0.19, 0.16, 0.14)
-  for (const s of [-1, 1]) {
-    box(head, "catFur", 0.05, 0.06, 0.04, s * 0.065, 0.105, 0)
-    box(head, glow("#8dff9a"), 0.035, 0.035, 0.01, s * 0.047, 0.015, 0.072)
-  }
-  box(head, glow("#f2a0a0"), 0.03, 0.022, 0.01, 0, -0.03, 0.072)
-  for (const x of [-0.065, 0.065]) for (const z of [-0.12, 0.12]) box(g, "catFur", 0.055, 0.11, 0.055, x, 0.055, z)
-  box(g, "catFur", 0.045, 0.22, 0.045, 0, 0.33, -0.19).rotation.x = -0.45
-  g.visible = false
-  return g
+  return new THREE.Group()
 }
 
 function zSprite() {
@@ -140,6 +128,9 @@ export class World {
   private cam = { yaw: 0, pitch: 0, zoom: 1, pan: new THREE.Vector3() }
   private want = { yaw: 0, pitch: 0, zoom: 1, pan: new THREE.Vector3() }
   private touring = 0
+  private auto = false
+  private hold = 0
+  private framed?: Step
   private clock = new THREE.Clock()
   private time = 0
   private frame = 0
@@ -322,13 +313,32 @@ export class World {
     ceiling.visible = true
   }
 
+  /** Move in on something so the user can see it happen. */
+  private shot(at: THREE.Vector3, yaw: number, zoom = 0.72, pitch = 0.12) {
+    const pivot = this.stages.get(this.mode)!.room.pivot
+    const near = this.cam.yaw + Math.atan2(Math.sin(yaw - this.cam.yaw), Math.cos(yaw - this.cam.yaw))
+    this.want = { yaw: near, pitch, zoom, pan: at.clone().sub(pivot).clampLength(0, 1.8) }
+    this.touring = 0
+    this.auto = true
+  }
+  peek(id: string, secs = 3) {
+    const t = this.things().find((x) => x.id === id)
+    if (!t) return
+    const at = new THREE.Box3().setFromObject(t.parts[0]).getCenter(new THREE.Vector3())
+    const p = this.stages.get(this.mode)!.room.pivot
+    this.shot(at, Math.atan2(p.x - at.x, p.z - at.z), 0.75)
+    this.hold = secs
+  }
+
   orbit(dx: number, dy: number) {
+    this.auto = false
     this.touring = 0
     this.want.yaw -= dx
     this.want.pitch = THREE.MathUtils.clamp(this.want.pitch + dy, -0.3, 1.4)
   }
   /** Slide the view sideways and up or down, in screen pixels. */
   pan(dx: number, dy: number) {
+    this.auto = false
     this.touring = 0
     const reach = (this.camera.position.distanceTo(this.stages.get(this.mode)!.room.pivot) / this.size.h) * 0.8
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion)
@@ -336,6 +346,7 @@ export class World {
     this.want.pan.addScaledVector(right, -dx * reach).addScaledVector(up, dy * reach).clampLength(0, 1.8)
   }
   zoom(by: number) {
+    this.auto = false
     this.touring = 0
     this.want.zoom = THREE.MathUtils.clamp(this.want.zoom * by, 0.35, 1.9)
   }
@@ -502,7 +513,9 @@ export class World {
     if (!rain) return
     const pos = new Float32Array(420 * 6)
     for (let i = 0; i < 420; i++) {
-      const x = (Math.random() - 0.5) * 6, y = Math.random() * 3, z = -1 - Math.random() * 4.5
+      const { from, right, dir } = this.stages.get(this.mode)!.room.shaft
+      const p = from.clone().addScaledVector(right, (Math.random() - 0.5) * 1.6).addScaledVector(dir.clone().setY(0).normalize(), -0.2 - Math.random() * 0.7)
+      const x = p.x, y = Math.random() * 3, z = p.z
       pos.set([x, y, z, x, y - 0.12, z], i * 6)
     }
     const g = new THREE.BufferGeometry()
@@ -620,6 +633,16 @@ export class World {
       p.armR = [-1.15, 0.28]
       p.head = [0.34, sin(t * 1.6) * 0.08, 0]
     }
+    const set = (l: [number, number], r: [number, number], head: Pose["head"], lean = 0) => Object.assign(p, { armL: l, armR: r, head, lean })
+    if (a === "present") set([-0.7 + sin(t * 3) * 0.25, 0.25], [-0.25, -1.75 + sin(t * 2) * 0.35], [0, sin(t * 1.2) > 0 ? -0.6 : 0, 0])
+    if (a === "write") set([0, -0.1], [-1.85 + sin(t * 9) * 0.12, sin(t * 2.3) * 0.35], [-0.1, sin(t * 2.3) * -0.15, 0])
+    if (a === "water") set([0.1, -0.1], [-1.05 + sin(t * 2) * 0.1, 0], [0.35, 0, 0], 0.15)
+    if (a === "admire") set([0.45, -0.1], [0.45, 0.1], [0.25, 0, sin(t) * 0.15], 0.28)
+    if (a === "browse") set([0, -0.1], [-2.0 + sin(t * 1.5) * 0.45, sin(t * 2.2) * 0.3], [-0.1, sin(t * 2.2) * -0.3, 0])
+    if (a === "gaze") set([0.4, -0.15], [0.4, 0.15], [-0.22, sin(t * 0.6) * 0.35, 0])
+    if (a === "cover") set([-2.7, 0.5], [-2.7, -0.5], [0.15, sin(t * 14) * 0.12, 0])
+    if (a === "point") set([0, -0.1], [-1.45, sin(t * 2) * 0.08], [0.08, 0, 0])
+    if (a === "stare") set([-0.85, -0.5], [-0.75, 0.5], [-0.25, 0, sin(t * 0.8) * 0.2])
     if (a === "dizzy") {
       p.head = [sin(t * 9) * 0.2, sin(t * 7) * 0.9, sin(t * 8) * 0.25]
       p.armL = [0, -0.5]
@@ -649,6 +672,24 @@ export class World {
       this.want.yaw += turn
       this.touring -= turn
       if (this.touring <= 0) this.view("desk")
+    }
+    // Frame whatever he is doing, then return to the desk.
+    const doing = s.queue.find((q) => q.act && q.act !== "stand" && q.act !== "look") ?? (s.queue[0]?.act === "look" && s.queue[0].secs !== 6 ? s.queue[0] : undefined)
+    this.hold = Math.max(0, this.hold - dt)
+    if (doing && doing.act !== "type") {
+      const a = doing.act!
+      const spot = s.queue.find((q) => q.walk && q.face !== undefined)
+      const at = a === "sleep" && s.room.bed ? s.room.bed.feet.clone() : (spot?.walk ?? s.him.root.position).clone().setY(1.05)
+      const face = spot?.face ?? s.him.root.rotation.y
+      const turn = a === "present" ? 0.1 : a === "write" || a === "browse" || a === "gaze" || a === "stare" ? 2.5 : 0.8
+      const key = s.queue[0]
+      if (key !== this.framed) {
+        this.framed = key
+        this.shot(at, a === "dance" || a === "jump" ? 0 : face + turn, a === "present" ? 0.85 : 0.72, a === "sleep" ? 0.65 : 0.15)
+      }
+    } else if (this.auto && !this.hold && !s.queue.length) {
+      this.auto = false
+      this.view("desk")
     }
     // Camera eases towards where it was asked to go.
     const k = 1 - Math.pow(0.001, dt)
@@ -715,6 +756,16 @@ export class World {
     const size = (s.seated ? s.room.seat.size : UP) * this.bodySize
     root.scale.setScalar(root.scale.x + (size - root.scale.x) * (1 - Math.pow(0.002, dt)))
 
+    const prop = act === "present" || act === "write" ? "stick" : act === "water" ? "can" : ""
+    if (!him.hand.getObjectByName("stick")) {
+      const stick = group(him.hand); stick.name = "stick"
+      box(stick, "paper", 0.03, 0.5, 0.03, 0, -0.22, 0)
+      const can = group(him.hand); can.name = "can"
+      box(can, "metal", 0.17, 0.15, 0.14, 0, -0.08, 0.04)
+      box(can, "metal", 0.04, 0.04, 0.18, 0, -0.06, 0.18)
+    }
+    for (const n of ["stick", "can"]) him.hand.getObjectByName(n)!.visible = n === prop
+    if (act === "water" && running && Math.random() < 0.3) this.burst("#6fb8ff", him.hand.localToWorld(new THREE.Vector3(0, -0.06, 0.28)), 1)
     s.book.visible = act === "read"
     s.book.position.y = s.seated ? 0.9 : 1.0
     if (s.mug && s.mugHome) {

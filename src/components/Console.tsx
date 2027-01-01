@@ -66,9 +66,6 @@ function run(line: string): string[] {
       w.lowGravity = false; w.party = false
       perform("stretch", 5); w.burst("#ffd166", undefined, 90); secret("larp")
       return ["Class unlocked: God Of Larp."]
-    case "cat":
-      if (!personal) return ["No pets in the office."]
-      w.cat(true); secret("cat"); blip("meow"); return ["Mrrp."]
     case "judas": if (!personal) return ["Unknown command. Try: help"]; w.moon(true); window.setTimeout(() => w.moon(false), 9000); secret("moon"); return ["Thirty pieces."]
     case "rm": notify("Nice try", "Permission denied.", "personal"); perform("dizzy", 2); return ["rm: permission denied"]
     case "hello": case "hi": perform("wave", 2.5); return ["Hello."]
