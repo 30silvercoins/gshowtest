@@ -22,6 +22,8 @@ export interface Cut {
 }
 
 export interface Room {
+  marks?: THREE.Object3D[]
+  write?: { at: THREE.Vector3; face: number }
   lens: Lens
   root: THREE.Group
   pivot: THREE.Vector3
@@ -30,7 +32,6 @@ export interface Room {
   /** Walkable patch of floor: x min, x max, z min, z max. */
   floor: [number, number, number, number]
   things: Thing[]
-  board?: { mid: THREE.Vector3; spot: THREE.Vector3; ry: number }
   bed?: { feet: THREE.Vector3; ry: number }
   cuts: Cut[]
   ceiling: THREE.Object3D
@@ -97,18 +98,22 @@ function shell(root: THREE.Group, lens: Lens, corner: THREE.Vector3, leftTurn: n
   const farR = far(p1, p2)
 
   const shape = (flip: number) => new THREE.Shape(corners.map((p) => new THREE.Vector2(p.x, p.z * flip)))
-  const scaled = (g: THREE.BufferGeometry) => {
+  const scaled = (g: THREE.BufferGeometry, r: number) => {
+    const c = Math.cos(r), n = Math.sin(r)
     const uv = g.attributes.uv as THREE.BufferAttribute
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 0.4, uv.getY(i) / 0.4)
+    for (let i = 0; i < uv.count; i++) {
+      const x = uv.getX(i), y = uv.getY(i)
+      uv.setXY(i, (x * c + y * n) / 0.4, (y * c - x * n) / 0.4)
+    }
     return g
   }
-  const floor = new THREE.Mesh(scaled(new THREE.ShapeGeometry(shape(-1))), mat("floor~"))
+  const floor = new THREE.Mesh(scaled(new THREE.ShapeGeometry(shape(-1)), rightTurn), mat("floor~"))
   floor.rotation.x = -Math.PI / 2
   floor.receiveShadow = true
   const plinth = new THREE.Mesh(new THREE.ExtrudeGeometry(shape(-1), { depth: 0.16, bevelEnabled: false }), new THREE.MeshStandardMaterial({ color: "#1a1210", roughness: 1 }))
   plinth.rotation.x = -Math.PI / 2
   plinth.position.y = -0.165
-  const ceiling = new THREE.Mesh(scaled(new THREE.ShapeGeometry(shape(1))), mat("ceiling~"))
+  const ceiling = new THREE.Mesh(scaled(new THREE.ShapeGeometry(shape(1)), -rightTurn), mat("ceiling~"))
   ceiling.rotation.x = Math.PI / 2
   ceiling.position.y = height
   root.add(floor, plinth, ceiling)
@@ -125,7 +130,7 @@ function backWalls(farL: THREE.Group, farR: THREE.Group) {
   const lantern = group(farR, 0, 1.7, 0.14)
   box(lantern, glow("#ffb347"), 0.14, 0.17, 0.14)
   for (const y of [-0.105, 0.105]) box(lantern, "black", 0.19, 0.04, 0.19, 0, y, 0)
-  box(lantern, "black", 0.04, 0.04, 0.16, 0, 0.16, -0.07)
+  box(lantern, "black", 0.04, 0.05, 0.2, 0, 0.14, -0.06)
 }
 
 const skyTexture = (top: string, bottom: string) => {
@@ -342,14 +347,14 @@ export function buildPro(): Room {
   const px = (n: number, z: number) => (n * z) / lens.f
   const corner = v3(0.336, 0, -5.5)
   const H = 2.61
-  const s = shell(root, lens, corner, 0.749, 0.749 - Math.PI / 2, 3.6, 3.5, H)
+  const s = shell(root, lens, corner, 0.749, 0.749 - Math.PI / 2, 3.6, 3.3, H)
   const { left, right } = s
   backWalls(s.farL, s.farR)
 
   // Window onto the city, on the left wall.
   const hole: Hole = { x0: left.local(-190, 360).x, x1: left.local(452, 400).x, y0: left.local(452, 648).y, y1: left.local(452, 150).y }
-  panel(left.group, "plasterPro~", -5.1, 0.1, H, hole)
-  panel(right.group, "plasterPro~", -0.1, 4.7, H)
+  panel(left.group, "plasterPro~", -3.7, 0.1, H, hole)
+  panel(right.group, "plasterPro~", -0.1, 3.4, H)
   const out = outside(left.group, hole, 5)
   const city = group(out.g)
   const dark = new THREE.MeshBasicMaterial({ color: "#0b0f1e" })
@@ -411,6 +416,14 @@ export function buildPro(): Room {
   }, 9)
   const whiteboard = framed(right.group, right.local(1080, 400).x, right.local(1470, 400).x, right.local(1270, 590).y, right.local(1270, 210).y, new THREE.MeshStandardMaterial({ map: board, roughness: 0.5 }), "oakDark")
 
+  const wx = (right.local(1080, 400).x + right.local(1470, 400).x) / 2, wy = right.local(1270, 330).y
+  const marks = [0, 1, 2, 3, 4].map((i) => {
+    const m = box(right.group, glow("#ff5a36", 1.4), 0.3 - (i % 2) * 0.08, 0.02, 0.006, wx - 0.05, wy + 0.16 - i * 0.08, 0.066)
+    m.visible = false
+    return m
+  })
+  const onWall = (x: number, z: number) => right.group.localToWorld(v3(x, 0, z)).setY(0)
+
   // Low shelf under the board: symmetrical, standing on the floor.
   const bx0 = right.local(1080, 400).x, bx1 = right.local(1470, 400).x, mx = (bx0 + bx1) / 2, bw = bx1 - bx0
   for (const y of [0.04, 0.3, 0.56]) box(right.group, "oakDark", bw, 0.05, 0.3, mx, y, 0.15)
@@ -425,6 +438,7 @@ export function buildPro(): Room {
   const shelf = blockShelf(shelfAt, P(760, 500, z).x, P(1048, 500, z).x, top, 0.32, 2, 5, 31)
   const potTop = box(bookcase, "pot", px(36, 4.65), px(42, 4.65), px(36, 4.65), P(858, 228, 4.65).x, P(858, 228, 4.65).y, -4.7)
   const vine = plant(bookcase, P(895, 190, 4.55), 0.14, 0.13, 45, 3)
+  const trail = plant(bookcase, P(930, 290, 4.5), 0.045, 0.16, 20, 4)
 
   const th = 0.749 - Math.PI / 2
   const seatPos = v3(P(735, 478, 3.3).x, 0, -3.3)
@@ -460,21 +474,24 @@ export function buildPro(): Room {
   const books = group(root)
   ;[["paper", 962, 30], ["black", 928, 34], ["tan", 893, 32]].forEach(([m, v, h], i) => {
     const sz = 2.5
-    box(books, m as string, px(270 - i * 18, sz), px(h as number, sz), 0.22, P(122 - i * 6, v as number, sz).x, P(122 - i * 6, v as number, sz).y, -sz)
+    box(books, m as string, px(270 - i * 18, sz), px(h as number, sz), 0.22, P(122 - i * 6, v as number, sz).x, P(122 - i * 6, v as number, sz).y, -sz).rotation.y = 0.12 - i * 0.07
   })
+
+  for (let i = 0; i < 3; i++) box(tower, "metal", px(80, 3.25), 0.012, 0.005, 0, -0.04 - i * 0.035, 0.102)
+  box(tower, glow("#3df28b"), 0.022, 0.022, 0.006, 0, 0.1, 0.102)
 
   // Laptop, with the slash of light on its lid.
   const laptop = blockLaptop(root, on(0, -0.2), th + Math.PI, "#4f7ad8", "#9fc4ff")
 
   // Mug and pens.
   const mug = group(root, P(936, 1012, 2.0).x, P(936, 1012, 2.0).y, -2.0)
-  box(mug, "black", px(78, 2), px(112, 2), px(78, 2))
-  for (const [u, v, w, h] of [[52, -28, 26, 14], [66, 0, 14, 60], [52, 30, 26, 14]]) box(mug, "black", px(w, 2), px(h, 2), 0.02, px(u, 2), -px(v, 2), 0)
+  box(mug, "pot", px(78, 2), px(112, 2), px(78, 2))
+  for (const [u, v, w, h] of [[52, -28, 26, 14], [66, 0, 14, 60], [52, 30, 26, 14]]) box(mug, "pot", px(w, 2), px(h, 2), 0.02, px(u, 2), -px(v, 2), 0)
   box(mug, "soil", px(62, 2), 0.01, px(62, 2), 0, px(58, 2), 0)
   const pens = group(root, P(1140, 1052, 1.95).x, P(1140, 1052, 1.95).y, -1.95)
   box(pens, "black", px(118, 1.95), px(100, 1.95), px(90, 1.95))
-  ;[[-36, "blue", 0], [-12, "metal", 0], [12, "wine", 0], [36, "black", 0]].forEach(([u, m]) => {
-    box(pens, m as string, 0.012, 0.13, 0.012, px(u as number, 1.95), px(84, 1.95), 0)
+  ;[[-30, "blue", 0.12], [-4, "metal", -0.05], [22, "wine", 0.18], [40, "black", -0.16]].forEach(([u, m, r]) => {
+    box(pens, m as string, 0.012, 0.13, 0.012, px(u as number, 1.95), px(84, 1.95), 0).rotation.z = r as number
   })
 
   chairAt(root, seatPos, th)
@@ -496,9 +513,6 @@ export function buildPro(): Room {
   const aisleLight = new THREE.PointLight("#c9b8ff", 1.1, 2.6)
   aisleLight.position.set(-0.1, 2.0, -3.6)
   root.add(sky, lamp, lamp.target, halo, screenLight, fill, aisleLight)
-  for (const o of [tower, pot, soil, bush, books, mug, pens]) o.rotation.y = th
-  for (const y of [0.16, 0.11]) box(tower, "metal", 0.12, 0.012, 0.005, 0, y, 0.102)
-  box(tower, glow("#6fb8ff", 2), 0.022, 0.022, 0.005, 0, 0.22, 0.102)
   const moved = settle([lampG], on(-0.66, 0.12))
   for (const o of [lamp, lamp.target, halo]) o.position.add(moved)
   settle([tower], on(-0.62, -0.24))
@@ -518,17 +532,11 @@ export function buildPro(): Room {
   }
 
   const stand = (x: number, z: number) => v3(x, 0, z)
-  /** He always turns towards the thing itself, wherever it has been put. */
-  const thing = (id: string, name: string, parts: THREE.Object3D[], at_?: THREE.Vector3): Thing => {
-    parts[0].updateWorldMatrix(true, true)
-    return { id, name, parts, stand: at_, face: at_ ? turnTo(at_, new THREE.Box3().setFromObject(parts[0]).getCenter(new THREE.Vector3())) : 0 }
-  }
-
-  const onWall = (x: number, y: number, z: number) => right.group.localToWorld(v3(x, y, z))
-  const boardThing = (_: string, x: number, z: number, turn: number): Thing => ({ id: "board", name: "Whiteboard", parts: [whiteboard], stand: onWall(x, 0, z).setY(0), face: right.group.rotation.y + turn })
+  const thing = (id: string, name: string, parts: THREE.Object3D[], at_?: THREE.Vector3, look?: THREE.Vector3): Thing => ({ id, name, parts, stand: at_, face: at_ && look ? turnTo(at_, look) : 0 })
 
   return {
-    board: { spot: onWall(bx1 + 0.02, 0, 0.55).setY(0), mid: onWall(mx + 0.1, 1.15, 0.3), ry: right.group.rotation.y },
+    marks,
+    write: { at: onWall(wx + 0.22, 0.52), face: turnTo(onWall(wx + 0.22, 0.52), onWall(wx + 0.22, 0)) },
     lens,
     root,
     pivot: v3(0, 1.05, -3.2),
@@ -551,11 +559,11 @@ export function buildPro(): Room {
       thing("laptop", "Laptop", [laptop]),
       thing("lamp", "Desk lamp", [bulb, lampG]),
       thing("mug", "Mug", [mug]),
-      thing("plant", "Plant", [bush, pot, soil], stand(on(-0.36, 0.22).x - side.x * 0.75, on(-0.36, 0.22).z - side.z * 0.75)),
-      thing("window", "Window", [glass, frames, out.g], stand(-0.6, -4.15)),
-      thing("bookshelf", "Bookshelf", [shelf, potTop, vine], stand(0.3, -4.15)),
-      boardThing("write", bx1 - 0.22, 0.68, Math.PI),
-      thing("poster", "Blank poster", [blank], stand(-0.2, -4.35)),
+      thing("plant", "Plant", [bush, pot, soil], on(-0.38, -0.54).setY(0), on(-0.36, 0.22)),
+      thing("window", "Window", [glass, frames, out.g], stand(-0.6, -4.15), v3(-1.4, 0, -4.3)),
+      thing("bookshelf", "Bookshelf", [shelf, potTop, vine, trail], stand(0.3, -4.15), v3(0, 0, 0)),
+      thing("board", "Whiteboard", [whiteboard], onWall(bx1 + 0.16, 0.44), onWall(bx1 + 0.16, 2)),
+      thing("poster", "Blank poster", [blank], stand(-0.2, -4.35), v3(-0.6, 0, -5.2)),
     ],
     set: {
       lamp(on) {
@@ -583,13 +591,13 @@ export function buildPersonal(): Room {
   const G = (u: number, v: number, y: number) => onLevel(lens, u, v, y)
   const corner = v3(0.715, 0, -4.95)
   const H = 2.72
-  const s = shell(root, lens, corner, 0.8186, 0.8186 - Math.PI / 2, 4.2, 3.3, H)
+  const s = shell(root, lens, corner, 0.8186, 0.8186 - Math.PI / 2, 3.7, 2.85, H)
   const { left, right } = s
   backWalls(s.farL, s.farR)
 
   const hole: Hole = { x0: right.local(1052, 290).x, x1: right.local(1186, 290).x, y0: right.local(1119, 410).y, y1: right.local(1119, 178).y }
-  panel(left.group, "plaster~", -5, 0.1, H)
-  panel(right.group, "plaster~", -0.1, 4.2, H, hole)
+  panel(left.group, "plaster~", -3.8, 0.1, H)
+  panel(right.group, "plaster~", -0.1, 2.95, H, hole)
 
   // Posters on the left wall.
   const poster = (draw: (g: CanvasRenderingContext2D) => void) => {
@@ -780,11 +788,7 @@ export function buildPersonal(): Room {
   }
 
   const stand_ = (x: number, z: number) => v3(x, 0, z)
-  /** He always turns towards the thing itself, wherever it has been put. */
-  const thing = (id: string, name: string, parts: THREE.Object3D[], at_?: THREE.Vector3): Thing => {
-    parts[0].updateWorldMatrix(true, true)
-    return { id, name, parts, stand: at_, face: at_ ? turnTo(at_, new THREE.Box3().setFromObject(parts[0]).getCenter(new THREE.Vector3())) : 0 }
-  }
+  const thing = (id: string, name: string, parts: THREE.Object3D[], at_?: THREE.Vector3, look?: THREE.Vector3): Thing => ({ id, name, parts, stand: at_, face: at_ && look ? turnTo(at_, look) : 0 })
   // Lying down: head on the pillow against the wall, feet towards the foot of the bed.
   const feet = bedAt.localToWorld(v3(bm, 0, bz0 + Math.min(1.66, 32 * u - 0.1)))
   const headward = v3(0, 0, -1).applyQuaternion(bedAt.quaternion)
@@ -810,11 +814,11 @@ export function buildPersonal(): Room {
     rim: new THREE.Color("#7a2c22"),
     things: [
       thing("laptop", "Laptop", [laptop]),
-      thing("bookshelf", "Bookshelf", [shelf, extras], stand_(-0.5, -2.7)),
-      thing("bed", "Bed", [bedG], stand_(0.15, -2.8)),
-      thing("window", "Window", [glass, view.g, sill, drapes], stand_(1.45, -2.95)),
-      thing("alarm", "Alarm clock", [stand], stand_(1.4, -3.0)),
-      thing("monitor", "Monitor", [tv], stand_(0.62, -1.95)),
+      thing("bookshelf", "Bookshelf", [shelf, extras], stand_(-0.5, -2.7), v3(0.2, 0, -0.5)),
+      thing("bed", "Bed", [bedG], stand_(0.15, -2.8), v3(0.8, 0, -3.8)),
+      thing("window", "Window", [glass, view.g, sill, drapes], stand_(1.45, -2.95), v3(2.2, 0, -3.6)),
+      thing("alarm", "Alarm clock", [stand], stand_(1.4, -3.0), v3(2.1, 0, -3.7)),
+      thing("monitor", "Monitor", [tv], stand_(0.62, -1.95), v3(1.3, 0, -1.7)),
       thing("exact", "The God exists in exact time poster", [exact]),
       thing("dead", "A red poster on the wall", [dead]),
     ],

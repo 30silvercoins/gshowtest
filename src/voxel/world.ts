@@ -6,7 +6,7 @@ import { Pipeline, type Quality } from "./pipeline"
 import { buildPersonal, buildPro, type Room, type Thing } from "./rooms"
 
 export type Mode = "pro" | "personal"
-export type Act = "type" | "wave" | "dance" | "jump" | "stretch" | "think" | "drink" | "read" | "sleep" | "desk-nap" | "stand" | "sit" | "look" | "dizzy" | "present" | "write" | "water" | "admire" | "browse" | "gaze" | "cover" | "point" | "stare"
+export type Act = "type" | "wave" | "dance" | "jump" | "stretch" | "think" | "drink" | "read" | "sleep" | "desk-nap" | "stand" | "sit" | "look" | "dizzy" | "present" | "write" | "water" | "admire" | "browse" | "gaze" | "cover" | "point" | "stare" | "kneel"
 export type View = "desk" | "close" | "left" | "right" | "above" | "behind"
 export type { Quality }
 export interface Rect { left: number; top: number; width: number; height: number }
@@ -62,6 +62,7 @@ const stand: Pose = { y: STAND_Y, lean: 0, head: [0, 0, 0], armL: [0, -0.06], ar
 
 interface Step {
   walk?: THREE.Vector3
+  look?: string
   face?: number
   act?: Act
   secs?: number
@@ -125,6 +126,8 @@ export class World {
   private auto = false
   private hold = 0
   private framed?: Step
+  private cine: { eye: THREE.Vector3; look: THREE.Vector3; half: number } | null = null
+  private film = { eye: new THREE.Vector3(), look: new THREE.Vector3(), half: 0.4, k: 0 }
   private clock = new THREE.Clock()
   private time = 0
   private frame = 0
@@ -268,7 +271,8 @@ export class World {
     const radius = home.length()
     const level = Math.asin(home.y / radius)
     const elevation = THREE.MathUtils.clamp(level + pitch, -0.04, 1.45)
-    const free = 1 // always a centred lens: an off-centre one shears square furniture
+    const turned = Math.abs(Math.atan2(Math.sin(yaw), Math.cos(yaw)))
+    const free = THREE.MathUtils.smoothstep(turned + Math.abs(pitch) + Math.abs(zoom - 1) * 0.8 + pan.length(), 0, 0.7)
     x += ((tall ? 0.5 : 0.46) * w - x) * free
     y += ((tall ? 0.38 : 0.5) * h - y) * free
 
@@ -289,6 +293,7 @@ export class World {
       if (b < 0) keep = Math.min(keep, a / (a - b))
     }
     if (eye.y > height - 0.15) keep = Math.min(keep, (height - 0.15 - anchor.y) / (eye.y - anchor.y))
+    keep = 1 - (1 - keep) * free // the resting view keeps its framing; the wall behind it hides itself
     this.camera.position.lerpVectors(anchor, eye, keep)
     this.camera.position.y = Math.max(0.95, this.camera.position.y)
     this.camera.quaternion.setFromEuler(new THREE.Euler(-(elevation - level * (1 - free)), yaw, 0, "YXZ"))
@@ -297,6 +302,18 @@ export class World {
     const near = 0.1
     const lensF = f * Math.max(0.6, keep)
     this.camera.projectionMatrix.makePerspective((-x * near) / lensF, ((w - x) * near) / lensF, (y * near) / lensF, (-(h - y) * near) / lensF, near, 60)
+    const film = this.film
+    if (film.k > 0.001) {
+      const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(film.eye, film.look, this.camera.up))
+      this.camera.position.lerp(film.eye, film.k)
+      this.camera.quaternion.slerp(q, film.k)
+      this.camera.updateMatrixWorld(true)
+      const wide = w > h
+      const focal = (0.5 * Math.min(w, h)) / Math.tan(film.half)
+      const mx = w * (wide ? 0.44 : 0.5), my = h * (wide ? 0.5 : 0.4)
+      const m = new THREE.Matrix4().makePerspective((-mx * near) / focal, ((w - mx) * near) / focal, (my * near) / focal, (-(h - my) * near) / focal, near, 60)
+      this.camera.projectionMatrix.elements.forEach((v, i, e) => (e[i] = v + (m.elements[i] - v) * film.k))
+    }
     this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert()
 
     // Every wall stays put now that the camera is always inside.
@@ -304,25 +321,61 @@ export class World {
     ceiling.visible = true
   }
 
-  /** Move in on something so the user can see it happen. */
-  private shot(at: THREE.Vector3, yaw: number, zoom = 0.72, pitch = 0.12) {
-    const pivot = this.stages.get(this.mode)!.room.pivot
-    const near = this.cam.yaw + Math.atan2(Math.sin(yaw - this.cam.yaw), Math.cos(yaw - this.cam.yaw))
-    this.want = { yaw: near, pitch, zoom, pan: at.clone().sub(pivot).clampLength(0, 1.8) }
-    this.touring = 0
+  /** Pick the angle that shows Daniel and what he is using, with nothing in the way. */
+  private direct(s: Stage, act: Act | null, id?: string, spot?: THREE.Vector3, face = 0) {
+    const { room } = s
+    const target = room.things.find((t) => t.id === id)
+    const points: THREE.Vector3[] = []
+    if (act === "sleep" && room.bed) {
+      const bed = new THREE.Box3().setFromObject(room.things.find((t) => t.id === "bed")!.parts[0])
+      points.push(bed.min.clone().setY(0.6), bed.max.clone().setY(0.8), bed.getCenter(new THREE.Vector3()))
+    } else if (spot) for (const y of [act === "kneel" ? 0.2 : 0.7, 1.15, act === "kneel" ? 0.8 : 1.65]) points.push(spot.clone().setY(y))
+    if (target && act !== "sleep") points.push(new THREE.Box3().setFromObject(target.parts[0]).getCenter(new THREE.Vector3()))
+    const bounds = new THREE.Box3().setFromPoints(points)
+    const centre = bounds.getCenter(new THREE.Vector3())
+    const r = Math.max(0.6, bounds.getSize(new THREE.Vector3()).length() / 2 + 0.2)
+    const side = !act ? 0 : ["write", "browse", "gaze", "stare"].includes(act) ? 2.2 : ["water", "admire", "point", "kneel"].includes(act) ? 1.4 : 0.45
+    const from = act ? face + side : Math.atan2(room.pivot.x - centre.x, room.pivot.z - centre.z)
+    room.root.updateMatrixWorld(true)
+    this.ray.camera = this.camera
+    let best = -Infinity
+    for (const turn of [0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1, -4.4, 1.6, -1.6]) for (const pitch of [0.2, 0.5, 0.8]) {
+      const dir = new THREE.Vector3(Math.sin(from + turn) * Math.cos(pitch), Math.sin(pitch), Math.cos(from + turn) * Math.cos(pitch))
+      let far = r / Math.sin(0.36)
+      for (const c of room.cuts.slice(0, 4)) {
+        const toward = dir.dot(c.normal)
+        if (toward < 0) far = Math.min(far, Math.max(0, centre.clone().sub(c.point).dot(c.normal) - 0.15) / -toward)
+      }
+      far = Math.min(far, (room.height - 0.15 - centre.y) / dir.y)
+      const eye = centre.clone().addScaledVector(dir, far)
+      const seen = points.filter((p) => {
+        this.ray.set(eye, p.clone().sub(eye).normalize())
+        const length = eye.distanceTo(p) - 0.3
+        return !this.ray.intersectObject(room.root, true).some((h) => {
+          if (h.distance > length || !(h.object instanceof THREE.Mesh) || room.seeThrough.includes(h.object)) return false
+          for (let o: THREE.Object3D | null = h.object; o; o = o.parent) if (o === s.him.root || target?.parts.includes(o)) return false
+          return true
+        })
+      }).length
+      const half = THREE.MathUtils.clamp(Math.asin(Math.min(0.95, r / far)), 0.32, 0.7)
+      const score = (seen / points.length) * 10 - Math.abs(turn) * 0.5 - (half - 0.36) * 8 - pitch * 0.4
+      if (score > best) {
+        best = score
+        this.cine = { eye, look: centre, half }
+      }
+    }
+    if (this.film.k < 0.01 && this.cine) Object.assign(this.film, { half: this.cine.half }), this.film.eye.copy(this.cine.eye), this.film.look.copy(this.cine.look)
     this.auto = true
   }
   peek(id: string, secs = 3) {
-    const t = this.things().find((x) => x.id === id)
-    if (!t) return
-    const at = new THREE.Box3().setFromObject(t.parts[0]).getCenter(new THREE.Vector3())
-    const p = this.stages.get(this.mode)!.room.pivot
-    this.shot(at, Math.atan2(p.x - at.x, p.z - at.z), 0.75)
+    const s = this.stages.get(this.mode)!
+    this.direct(s, null, id)
     this.hold = secs
   }
 
   orbit(dx: number, dy: number) {
     this.auto = false
+    this.cine = null
     this.touring = 0
     this.want.yaw -= dx
     this.want.pitch = THREE.MathUtils.clamp(this.want.pitch + dy, -0.3, 1.4)
@@ -330,6 +383,7 @@ export class World {
   /** Slide the view sideways and up or down, in screen pixels. */
   pan(dx: number, dy: number) {
     this.auto = false
+    this.cine = null
     this.touring = 0
     const reach = (this.camera.position.distanceTo(this.stages.get(this.mode)!.room.pivot) / this.size.h) * 0.8
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion)
@@ -338,11 +392,14 @@ export class World {
   }
   zoom(by: number) {
     this.auto = false
+    this.cine = null
     this.touring = 0
     this.want.zoom = THREE.MathUtils.clamp(this.want.zoom * by, 0.35, 1.9)
   }
   view(v: View, now = false) {
     const [yaw, pitch, zoom] = VIEWS[v]
+    this.cine = null
+    if (now) this.film.k = 0
     this.touring = 0
     // The short way round, however many laps have been made.
     const base = now ? 0 : Math.round((this.cam.yaw - yaw) / TURN) * TURN
@@ -449,7 +506,6 @@ export class World {
   act(a: Act, secs = 3, then?: () => void) {
     const s = this.stages.get(this.mode)!
     if (a === "drink") return this.run([...this.home(s), { act: a, secs, then }])
-    if (a === "sit") this.view("desk")
     if (a === "sit") return this.run([...this.home(s), { act: "type", secs: 0.1, then }])
     if (a === "sleep" && !s.room.bed) return this.run([...this.home(s), { act: "desk-nap", secs: 8, then }])
     if (a === "sleep") return this.run([...this.leaveChair(s), { walk: s.room.things.find((t) => t.id === "bed")!.stand }, { act: "sleep", secs: 10, then }, { walk: s.room.aisle }, ...[{ walk: s.room.seat.pos, face: s.room.seat.ry }]])
@@ -462,10 +518,8 @@ export class World {
     const s = this.stages.get(this.mode)!
     const t = s.room.things.find((x) => x.id === id)
     if (!t?.stand) return this.act(a, secs, then)
-    const beside = a === "present" && s.room.board
-    const stand = beside ? s.room.board!.spot : t.stand
-    const face = beside ? s.room.board!.ry - 0.5 : t.face
-    this.run([...this.leaveChair(s), { walk: stand, face }, { act: a, secs, then: () => { then?.(); this.onArrive(id, a) } }])
+    const spot = a === "write" && s.room.write ? s.room.write : { at: t.stand, face: t.face }
+    this.run([...this.leaveChair(s), { walk: spot.at, face: spot.face }, { act: a, secs, look: id, then: () => { then?.(); this.onArrive(id, a) } }])
   }
 
   walkTo(p: THREE.Vector3) {
@@ -521,7 +575,6 @@ export class World {
     this.bodySize = body
     for (const s of this.stages.values()) s.him.head.scale.setScalar(head)
   }
-
   /** Little square particles. */
   burst(color: string, at?: THREE.Vector3, n = 26, fall = 2.4) {
     const s = this.stages.get(this.mode)
@@ -598,8 +651,8 @@ export class World {
       p.armR = [-2.6, 0.3]
     }
     if (a === "stretch") {
-      p.armL = [-2.95, -0.22 + sin(t * 2) * 0.06]
-      p.armR = [-2.95, 0.22 - sin(t * 2) * 0.06]
+      p.armL = [-2.95, 0.45 + sin(t * 2) * 0.06]
+      p.armR = [-2.95, -0.45 - sin(t * 2) * 0.06]
       p.lean = -0.18
       p.head = [-0.3, 0, 0]
     }
@@ -617,11 +670,9 @@ export class World {
       p.head = [0.34, sin(t * 1.6) * 0.08, 0]
     }
     const set = (l: [number, number], r: [number, number], head: Pose["head"], lean = 0) => Object.assign(p, { armL: l, armR: r, head, lean })
-    if (a === "present") {
-      const talking = sin(t * 1.4) > 0 // face the viewer, then point at the next line
-      set(talking ? [-0.9 + sin(t * 5) * 0.12, -0.35] : [0, -0.06], [-0.15, -2.05 + Math.floor((t * 0.7) % 3) * 0.16], [talking ? 0 : -0.08, talking ? 0.5 : -0.85, 0])
-    }
-    if (a === "write") set([0, -0.1], [-1.6 + sin(t * 9) * 0.07, sin(t * 2.3) * 0.22], [-0.1, sin(t * 2.3) * -0.15, 0])
+    if (a === "present") set([-0.9 + sin(t * 3) * 0.3, 0.2], [0.35, -1.75 + sin(t * 1.4) * 0.25], [0.05, sin(t * 0.9) > 0.2 ? -0.9 : 0.15, 0])
+    if (a === "kneel") { set([-1.5, -0.1], [-1.5, 0.1], [-0.5, sin(t * 2) * 0.4, 0], 1.15); p.y = 0.34; p.legL = p.legR = 1.5 }
+    if (a === "write") set([0, -0.1], [-1.85 + sin(t * 9) * 0.12, sin(t * 2.3) * 0.35], [-0.1, sin(t * 2.3) * -0.15, 0])
     if (a === "water") set([0.1, -0.1], [-1.05 + sin(t * 2) * 0.1, 0], [0.35, 0, 0], 0.15)
     if (a === "admire") set([0.45, -0.1], [0.45, 0.1], [0.25, 0, sin(t) * 0.15], 0.28)
     if (a === "browse") set([0, -0.1], [-2.0 + sin(t * 1.5) * 0.45, sin(t * 2.2) * 0.3], [-0.1, sin(t * 2.2) * -0.3, 0])
@@ -660,25 +711,24 @@ export class World {
       if (this.touring <= 0) this.view("desk")
     }
     // Frame whatever he is doing, then return to the desk.
-    const doing = s.queue.find((q) => q.act && q.act !== "stand" && q.act !== "look") ?? (s.queue[0]?.act === "look" && s.queue[0].secs !== 6 ? s.queue[0] : undefined)
+    const doing = s.queue.find((q) => q.act && q.act !== "stand" && !(q.act === "look" && q.secs === 6))
     this.hold = Math.max(0, this.hold - dt)
     if (doing && doing.act !== "type") {
-      const a = doing.act!
-      const spot = s.queue.find((q) => q.walk && q.face !== undefined)
-      const at = a === "sleep" && s.room.bed ? s.room.bed.feet.clone() : (spot?.walk ?? s.him.root.position).clone().setY(1.05)
-      const face = spot?.face ?? s.him.root.rotation.y
-      const turn = a === "present" ? 0.1 : a === "write" || a === "browse" || a === "gaze" || a === "stare" ? 2.5 : a === "water" || a === "admire" ? -0.9 : 0.8
-      const board = s.room.board
-      const onBoard = board && (a === "present" || a === "write")
-      const key = s.queue[0]
-      if (key !== this.framed) {
-        this.framed = key
-        if (onBoard) this.shot(board.mid, board.ry + (a === "write" ? 0.85 : 0.2), 1.35, 0.22)
-        else this.shot(at, a === "dance" || a === "jump" ? 0 : face + turn, a === "water" || a === "admire" ? 0.95 : 0.72, a === "sleep" ? 0.65 : a === "water" || a === "admire" ? 0.6 : 0.15)
+      if (doing !== this.framed) {
+        this.framed = doing
+        const move = s.queue.find((q) => q.walk && q.face !== undefined)
+        this.direct(s, doing.act!, doing.look, move?.walk ?? (s.seated ? s.room.seat.pos : s.him.root.position), move?.face ?? s.him.root.rotation.y)
       }
     } else if (this.auto && !this.hold && !s.queue.length) {
       this.auto = false
-      this.view("desk")
+      this.cine = null
+    }
+    const ease = 1 - Math.pow(0.002, dt)
+    this.film.k += ((this.cine ? 1 : 0) - this.film.k) * ease
+    if (this.cine) {
+      this.film.eye.lerp(this.cine.eye, ease)
+      this.film.look.lerp(this.cine.look, ease)
+      this.film.half += (this.cine.half - this.film.half) * ease
     }
     // Camera eases towards where it was asked to go.
     const k = 1 - Math.pow(0.001, dt)
@@ -745,24 +795,23 @@ export class World {
     const size = (s.seated ? s.room.seat.size : UP) * this.bodySize
     root.scale.setScalar(root.scale.x + (size - root.scale.x) * (1 - Math.pow(0.002, dt)))
 
-    const prop = act === "present" ? "stick" : act === "write" ? "marker" : act === "water" ? "can" : ""
+    s.room.marks?.forEach((m, i) => (m.visible = act === "write" ? i <= s.age * 1.5 : act === "present" && i === Math.floor(s.age) % 5))
+    const prop = act === "present" || act === "write" ? "stick" : act === "water" ? "can" : ""
     if (!him.hand.getObjectByName("stick")) {
       const stick = group(him.hand); stick.name = "stick"
       box(stick, "paper", 0.03, 0.5, 0.03, 0, -0.22, 0)
       const can = group(him.hand); can.name = "can"
-      const marker = group(him.hand); marker.name = "marker"
-      box(marker, "wine", 0.035, 0.12, 0.035, 0, -0.06, 0)
       box(can, "metal", 0.17, 0.15, 0.14, 0, -0.08, 0.04)
       box(can, "metal", 0.04, 0.04, 0.18, 0, -0.06, 0.18)
     }
-    for (const n of ["stick", "can", "marker"]) him.hand.getObjectByName(n)!.visible = n === prop
+    for (const n of ["stick", "can"]) him.hand.getObjectByName(n)!.visible = n === prop
     if (act === "water" && running && Math.random() < 0.3) this.burst("#6fb8ff", him.hand.localToWorld(new THREE.Vector3(0, -0.06, 0.28)), 1)
     s.book.visible = act === "read"
     s.book.position.y = s.seated ? 0.9 : 1.0
     if (s.mug && s.mugHome) {
       const holding = act === "drink"
       if (holding && s.mug.parent !== him.hand) him.hand.add(s.mug)
-      if (holding) s.mug.position.set(0, 0, 0.04)
+      if (holding) s.mug.position.set(0, -0.03, 0.08)
       else if (s.mug.parent !== s.mugHome.parent) {
         s.mugHome.parent.add(s.mug)
         s.mug.position.copy(s.mugHome.pos)

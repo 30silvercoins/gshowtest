@@ -206,7 +206,7 @@ export function verbs(id: string, links: { official: string; denial: string }): 
         list: [
           v("Sleep", "moon", sleep),
           v("Look under it", "eye", () => {
-            w.use("bed", "admire", 3, () => notify("Under the bed", "Dust. One lonely sock.", "personal"))
+            w.use("bed", "kneel", 3, () => notify("Under the bed", "Dust. One lonely sock.", "personal"))
           }),
           v("Jump by it", "up", () => w.use("bed", "jump", 2.5)),
         ],
